@@ -140,9 +140,7 @@ Panel {
   }
 
   function refresh() {
-    if (!batteryPresent) return
-
-    if (!batteryProc.running) batteryProc.running = true
+    if (batteryPresent && !batteryProc.running) batteryProc.running = true
     if (!profilesProc.running) profilesProc.running = true
     if (!systemProc.running) systemProc.running = true
   }
@@ -194,14 +192,6 @@ Panel {
 
   onOpenedChanged: {
     if (opened) {
-      if (!batteryPresent) {
-        // Deferred: closing here writes the very property whose change
-        // is being notified, which QML reports as a binding loop for
-        // Panel.opened on every open attempt without a battery.
-        Qt.callLater(function() { root.close() })
-        return
-      }
-
       refresh()
       var idx = profiles.indexOf(activeProfile)
       profileIndex = idx >= 0 ? idx : 0
@@ -209,11 +199,9 @@ Panel {
     }
   }
 
-  onBatteryPresentChanged: if (!batteryPresent) close()
-
-  visible: batteryPresent
-  implicitWidth: batteryPresent ? button.implicitWidth : 0
-  implicitHeight: batteryPresent ? button.implicitHeight : 0
+  visible: true
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
 
   Process {
     id: batteryProc
@@ -287,13 +275,12 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.batteryIcon()
-    labelText: root.showPercentage && !vertical ? Commons.I18n.formatNumber(Math.round(root.batteryFraction * 100)) + "%" : ""
-    slotSize: Style.bar.iconSlot * (root.showPercentage && !vertical ? 2 : 1)
-    tooltipText: ""
+    text: root.batteryPresent ? root.batteryIcon() : "󰐥"
+    labelText: root.batteryPresent && root.showPercentage && !vertical ? Commons.I18n.formatNumber(Math.round(root.batteryFraction * 100)) + "%" : ""
+    slotSize: Style.bar.iconSlot * (root.batteryPresent && root.showPercentage && !vertical ? 2 : 1)
+    tooltipText: root.batteryPresent ? "" : "Power & Session"
     onPressed: function(b) {
-      if (!root.batteryPresent) return
-      if (b === Qt.RightButton) root.togglePercentage()
+      if (b === Qt.RightButton && root.batteryPresent) root.togglePercentage()
       else root.toggle()
     }
   }
@@ -303,7 +290,7 @@ Panel {
     anchorItem: button
     owner: root
     bar: root.bar
-    open: root.opened && root.batteryPresent
+    open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(380))
     contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
@@ -337,7 +324,7 @@ Panel {
           Text {
             id: heroIcon
             textFormat: Text.PlainText
-            text: root.batteryIcon()
+            text: root.batteryPresent ? root.batteryIcon() : "󰐥"
             color: root.bar.foreground
             font.family: root.bar.fontFamily
             font.pixelSize: Style.font.display
@@ -357,7 +344,7 @@ Panel {
             spacing: Style.space(2)
 
             Text {
-              text: Commons.I18n.t("power.battery")
+              text: root.batteryPresent ? Commons.I18n.t("power.battery") : "System Power"
               textFormat: Text.PlainText
               color: root.bar.foreground
               font.family: root.bar.fontFamily
@@ -370,7 +357,7 @@ Panel {
             Text {
               id: heroStatus
               textFormat: Text.PlainText
-              text: root.heroStatusText.toUpperCase()
+              text: root.batteryPresent ? root.heroStatusText.toUpperCase() : (root.systemInfo.cpu ? ("CPU " + root.systemInfo.cpu + " · " + (root.systemInfo.memory || "")) : "DESKTOP WORKSTATION")
               color: Qt.darker(root.bar.foreground, 1.4)
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.caption
@@ -384,7 +371,7 @@ Panel {
           Text {
             id: heroPercent
             textFormat: Text.PlainText
-            text: root.reading(root.batteryInfo.percentage) || "—"
+            text: root.batteryPresent ? (root.reading(root.batteryInfo.percentage) || "—") : (root.systemInfo.cpu || "")
             color: root.bar.foreground
             font.family: root.bar.fontFamily
             font.pixelSize: Style.font.displayLarge
@@ -398,8 +385,9 @@ Panel {
 
         // ---------- Battery progress bar ----------
         Item {
+          visible: root.batteryPresent
           width: parent.width
-          implicitHeight: Style.space(8)
+          implicitHeight: visible ? Style.space(8) : 0
 
           Rectangle {
             id: barTrack
@@ -438,7 +426,7 @@ Panel {
         // the battery sits above the charge-control start threshold, and we
         // refuse to flicker the whole panel for that ~1s window.
         Row {
-          visible: root.batteryInfo.percentage !== undefined
+          visible: root.batteryPresent && root.batteryInfo.percentage !== undefined
           width: parent.width
           spacing: Style.space(20)
 
@@ -511,6 +499,115 @@ Panel {
                     root.profileIndex = index
                   }
                 }
+              }
+            }
+          }
+        }
+
+        // ---------- System Session Actions ----------
+        PanelSeparator {
+          foreground: root.bar.foreground
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.space(10)
+
+          PanelSectionHeader {
+            text: "SYSTEM SESSION"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+
+          Row {
+            id: sessionActionRow
+            width: parent.width
+            spacing: Style.space(6)
+
+            readonly property real cellWidth: (width - spacing * 4) / 5
+
+            Button {
+              width: sessionActionRow.cellWidth
+              iconText: ""
+              iconSize: Style.font.title
+              text: "Lock"
+              fontSize: Style.font.caption
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.space(2)
+              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+              bordered: true
+              onClicked: {
+                root.close()
+                Quickshell.execDetached(["omarchy-system-lock"])
+              }
+            }
+
+            Button {
+              width: sessionActionRow.cellWidth
+              iconText: "󰒲"
+              iconSize: Style.font.title
+              text: "Sleep"
+              fontSize: Style.font.caption
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.space(2)
+              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+              bordered: true
+              onClicked: {
+                root.close()
+                Quickshell.execDetached(["systemctl", "suspend"])
+              }
+            }
+
+            Button {
+              width: sessionActionRow.cellWidth
+              iconText: "󰍃"
+              iconSize: Style.font.title
+              text: "Logout"
+              fontSize: Style.font.caption
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.space(2)
+              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+              bordered: true
+              onClicked: {
+                root.close()
+                Quickshell.execDetached(["omarchy", "system", "logout"])
+              }
+            }
+
+            Button {
+              width: sessionActionRow.cellWidth
+              iconText: "󰑐"
+              iconSize: Style.font.title
+              text: "Restart"
+              fontSize: Style.font.caption
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.space(2)
+              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+              bordered: true
+              onClicked: {
+                root.close()
+                Quickshell.execDetached(["systemctl", "reboot"])
+              }
+            }
+
+            Button {
+              width: sessionActionRow.cellWidth
+              iconText: "⏻"
+              iconSize: Style.font.title
+              text: "Power Off"
+              fontSize: Style.font.caption
+              foreground: root.bar.urgent || Commons.Color.urgent || root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.space(2)
+              verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+              bordered: true
+              onClicked: {
+                root.close()
+                Quickshell.execDetached(["systemctl", "poweroff"])
               }
             }
           }
