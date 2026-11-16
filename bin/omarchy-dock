@@ -1,9 +1,8 @@
 #!/bin/bash
 
-# omarchy:summary=Configure the dock shown on floating workspaces
+# omarchy:summary=Configure the dock (macOS style dock properties)
 # omarchy:group=dock
-# omarchy:args=position [top|bottom|left|right] | autohide [on|off|toggle] | pinned [<desktop-id>...] | pin <desktop-id> | unpin <desktop-id>
-# omarchy:examples=omarchy dock position left | omarchy dock pin org.gnome.Nautilus
+# omarchy:args=position [top|bottom|left|right] | autohide [on|off|toggle] | magnification [on|off|toggle] | magnificationscale [scale] | size [small|medium|large|number] | alwaysshow [on|off|toggle] | bounce [on|off|toggle] | indicators [on|off|toggle] | backdrop [glass|dark|transparent] | pinned [<id>...] | pin <id> | unpin <id>
 
 set -euo pipefail
 
@@ -13,20 +12,21 @@ usage() {
   cat <<USAGE
 Usage: omarchy dock <command> [args...]
 
-  position [top|bottom|left|right]     Dock position; prints the current one
-                                       when given none
-  autohide [on|off|toggle]             Hide the dock until the pointer reaches
-                                       its edge; prints on or off when given
-                                       none
-  pinned [<desktop-id>...]             Pinned desktop ids in dock order; prints
-                                       them one per line when given none
+  position [top|bottom|left|right]     Dock position; prints current when none given
+  autohide [on|off|toggle]             Hide dock until pointer touches edge
+  magnification [on|off|toggle]        Toggle macOS wave magnification
+  magnificationscale [1.3-2.0]         Set maximum magnification factor
+  size [small|medium|large|<px>]       Set base icon size in pixels
+  alwaysshow [on|off|toggle]           Show on all workspaces or floating only
+  bounce [on|off|toggle]               Bounce icon during app launch
+  indicators [on|off|toggle]           Show indicator dots under running apps
+  backdrop [glass|dark|transparent]    Backdrop appearance style
+  pinned [<desktop-id>...]             List or set pinned desktop ids in dock order
   pin <desktop-id>                     Keep an app in the dock
   unpin <desktop-id>                   Remove an app from the dock
 USAGE
 }
 
-# A shell.json without pins of its own uses the default pins, so pinning or
-# unpinning starts from those rather than from an empty dock.
 PINNED='(.dock.pinned // $defaults[0].dock.pinned // [])'
 
 cmd_position() {
@@ -64,6 +64,143 @@ cmd_autohide() {
   [[ $value =~ ^(on|off)$ ]] || fail "autohide must be on, off, or toggle"
   commit "$NORMALIZE | .dock.autohide = (\$value == \"on\")" --arg value "$value"
   echo "Dock auto-hide turned $value"
+}
+
+current_magnification() {
+  jq -r 'if (.dock.magnification // true) == true then "on" else "off" end' "$(source_file)"
+}
+
+cmd_magnification() {
+  if (( $# == 0 )); then
+    current_magnification
+    return
+  fi
+
+  local value="$1"
+  if [[ $value == "toggle" ]]; then
+    if [[ $(current_magnification) == "on" ]]; then
+      value=off
+    else
+      value=on
+    fi
+  fi
+  [[ $value =~ ^(on|off)$ ]] || fail "magnification must be on, off, or toggle"
+  commit "$NORMALIZE | .dock.magnification = (\$value == \"on\")" --arg value "$value"
+  echo "Dock magnification turned $value"
+}
+
+cmd_magnificationscale() {
+  if (( $# == 0 )); then
+    jq -r '(.dock.magnificationScale // 1.62)' "$(source_file)"
+    return
+  fi
+
+  local scale="$1"
+  case "$scale" in
+    small|normal) scale=1.4 ;;
+    medium|large) scale=1.62 ;;
+    extra-large|max) scale=1.85 ;;
+  esac
+  commit "$NORMALIZE | .dock.magnificationScale = (\$scale | tonumber)" --arg scale "$scale"
+  echo "Dock magnification scale set to $scale"
+}
+
+cmd_size() {
+  if (( $# == 0 )); then
+    jq -r '(.dock.iconSize // 40)' "$(source_file)"
+    return
+  fi
+
+  local size="$1"
+  case "$size" in
+    compact|small) size=34 ;;
+    normal|medium) size=40 ;;
+    large) size=48 ;;
+    extra-large) size=56 ;;
+  esac
+  commit "$NORMALIZE | .dock.iconSize = (\$size | tonumber)" --arg size "$size"
+  echo "Dock icon size set to ${size}px"
+}
+
+current_alwaysshow() {
+  jq -r 'if (.dock.alwaysShow // true) == true then "on" else "off" end' "$(source_file)"
+}
+
+cmd_alwaysshow() {
+  if (( $# == 0 )); then
+    current_alwaysshow
+    return
+  fi
+
+  local value="$1"
+  if [[ $value == "toggle" ]]; then
+    if [[ $(current_alwaysshow) == "on" ]]; then
+      value=off
+    else
+      value=on
+    fi
+  fi
+  [[ $value =~ ^(on|off)$ ]] || fail "alwaysshow must be on, off, or toggle"
+  commit "$NORMALIZE | .dock.alwaysShow = (\$value == \"on\")" --arg value "$value"
+  echo "Dock show on all workspaces turned $value"
+}
+
+current_bounce() {
+  jq -r 'if (.dock.launchBounce // true) == true then "on" else "off" end' "$(source_file)"
+}
+
+cmd_bounce() {
+  if (( $# == 0 )); then
+    current_bounce
+    return
+  fi
+
+  local value="$1"
+  if [[ $value == "toggle" ]]; then
+    if [[ $(current_bounce) == "on" ]]; then
+      value=off
+    else
+      value=on
+    fi
+  fi
+  [[ $value =~ ^(on|off)$ ]] || fail "bounce must be on, off, or toggle"
+  commit "$NORMALIZE | .dock.launchBounce = (\$value == \"on\")" --arg value "$value"
+  echo "Dock launch bounce animation turned $value"
+}
+
+current_indicators() {
+  jq -r 'if (.dock.indicators // true) == true then "on" else "off" end' "$(source_file)"
+}
+
+cmd_indicators() {
+  if (( $# == 0 )); then
+    current_indicators
+    return
+  fi
+
+  local value="$1"
+  if [[ $value == "toggle" ]]; then
+    if [[ $(current_indicators) == "on" ]]; then
+      value=off
+    else
+      value=on
+    fi
+  fi
+  [[ $value =~ ^(on|off)$ ]] || fail "indicators must be on, off, or toggle"
+  commit "$NORMALIZE | .dock.indicators = (\$value == \"on\")" --arg value "$value"
+  echo "Dock running indicators turned $value"
+}
+
+cmd_backdrop() {
+  if (( $# == 0 )); then
+    jq -r '(.dock.backdropStyle // "glass")' "$(source_file)"
+    return
+  fi
+
+  local style="$1"
+  [[ $style =~ ^(glass|dark|solid|transparent)$ ]] || fail "backdrop must be glass, dark, solid, or transparent"
+  commit "$NORMALIZE | .dock.backdropStyle = \$style" --arg style "$style"
+  echo "Dock backdrop style set to $style"
 }
 
 cmd_pinned() {
@@ -110,6 +247,13 @@ command="${1:-}"
 case "$command" in
   position) cmd_position "$@" ;;
   autohide) cmd_autohide "$@" ;;
+  magnification) cmd_magnification "$@" ;;
+  magnificationscale) cmd_magnificationscale "$@" ;;
+  size) cmd_size "$@" ;;
+  alwaysshow) cmd_alwaysshow "$@" ;;
+  bounce) cmd_bounce "$@" ;;
+  indicators) cmd_indicators "$@" ;;
+  backdrop) cmd_backdrop "$@" ;;
   pinned) cmd_pinned "$@" ;;
   pin) cmd_pin "$@" ;;
   unpin) cmd_unpin "$@" ;;
